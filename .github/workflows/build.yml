@@ -73,12 +73,31 @@ jobs:
           CONFIG_PACKAGE_kmod-tcp-bbr=y
           CONFIG_PACKAGE_kmod-sched=y
           CONFIG_PACKAGE_kmod-sched-core=y
+          CONFIG_PACKAGE_luci-compat=y
+          CONFIG_PACKAGE_luci-app-openclash=y
+          CONFIG_PACKAGE_luci-app-ddns=y
+          CONFIG_PACKAGE_luci-proto-wireguard=y
+          CONFIG_PACKAGE_wireguard-tools=y
+          CONFIG_PACKAGE_kmod-wireguard=y
+          CONFIG_PACKAGE_luci-app-ttyd=y
+          CONFIG_PACKAGE_luci-app-vnstat2=y
+          CONFIG_PACKAGE_luci-app-https-dns-proxy=y
+          CONFIG_PACKAGE_luci-app-wol=y
+          CONFIG_PACKAGE_luci-app-watchcat=y
+          CONFIG_PACKAGE_luci-app-commands=y
+          CONFIG_PACKAGE_luci-app-nlbwmon=y
+          CONFIG_PACKAGE_luci-app-arpbind=y
           CONFIG
           make defconfig
           grep -Fxq 'CONFIG_TARGET_zte_zx279133_DEVICE_zte_f7015tv3=y' .config
           grep -Fxq 'CONFIG_TARGET_ROOTFS_SQUASHFS=y' .config
           grep -Fxq 'CONFIG_PACKAGE_luci=y' .config
           grep -Fxq 'CONFIG_PACKAGE_kmod-tcp-bbr=y' .config
+          grep -Fxq 'CONFIG_PACKAGE_luci-app-openclash=y' .config
+          grep -Fxq 'CONFIG_PACKAGE_luci-app-ddns=y' .config
+          grep -Fxq 'CONFIG_PACKAGE_luci-proto-wireguard=y' .config
+          grep -Fxq 'CONFIG_PACKAGE_luci-app-ttyd=y' .config
+          grep -Fxq 'CONFIG_PACKAGE_luci-app-vnstat2=y' .config
           ./scripts/diffconfig.sh
 
       - name: Add custom files (BBR / DHCP force / sysctl)

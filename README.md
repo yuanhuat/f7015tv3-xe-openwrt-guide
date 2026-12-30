@@ -61,6 +61,8 @@
 | arpbind | IP/MAC 绑定 |
 | upnp | UPnP/NAT-PMP |
 | zte-sqm | ZTE NPU 限速/QoS |
+| adblock-fast | DNS 去广告（轻量） |
+| tcpdump / mtr / ethtool / ip-full | 抓包与网络诊断 |
 
 内核与启动优化（首次启动脚本自动设置）：
 

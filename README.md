@@ -74,6 +74,47 @@
 | IPv6 | 自动创建 wan6（dhcpv6 + 前缀请求） |
 | DHCP | 自动 `dhcp.lan.force=1` 并补 `/bin/ipcalc` 链接 |
 
+## 一键更新固件
+
+固件内置 `/usr/bin/fw-update`，**在光猫本机执行**，不需要电脑：
+
+```sh
+fw-update check    # 只检查有没有新版本
+fw-update          # 下载 + 校验 SHA256 + sysupgrade（保留配置）
+```
+
+也可以从 **LuCI → 系统 → 自定义命令** 点按钮（首次启动会自动注册）：
+
+| 按钮 | 命令 |
+|---|---|
+| 检查固件更新 | `/usr/bin/fw-update check` |
+| 一键更新固件（下载校验后刷入，保留配置） | `/usr/bin/fw-update` |
+
+### 它做了什么
+
+1. 从 `releases.atom` 取最新 tag（**只认 `build-` 前缀**，仓库里
+   `fw-backup-*` 是固件备份 Release，绝不会被当成升级目标）
+2. 下载 `SHA256SUMS`，从里面挑出 sysupgrade 镜像名
+3. 下载镜像，`sha256sum -c` 校验
+4. 检查 tar 结构里是否有 `sysupgrade-*/root`
+5. `sysupgrade` 刷入 —— **不加 `-n`，保留配置**
+
+### 两个实机踩过的坑
+
+| 坑 | 处理 |
+|---|---|
+| 光猫直连 github.com 超时/TLS 失败、API 403 限流 | 默认走 `gh-proxy.com` 镜像；可用 `FW_MIRROR` 覆盖，设为空则直连 |
+| 版本检测可能把备份 Release 当最新版 | 用 `FW_TAG_PREFIX`（默认 `build-`）过滤，找不到就明确报「还没有自动构建的 Release」 |
+
+### 自动构建
+
+`build.yml` 有定时任务（每天北京 02:00）：
+
+- 先 `git ls-remote` 比对上游 HEAD 与固定提交，**没变就跳过构建**
+- 有变化时仍按**固定提交**构建，只在 Summary 提示「上游已前进」
+- 定时构建成功会**自动发布 prerelease**（tag `build-<run_number>`）
+- 手动触发（workflow_dispatch）只构建不发布，可用 `upstream` 输入指定提交
+
 ## 目录
 
 - [docs/01-准备与前置条件.md](docs/01-准备与前置条件.md)

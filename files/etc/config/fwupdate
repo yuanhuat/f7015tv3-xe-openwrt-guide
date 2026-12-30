@@ -1,0 +1,7 @@
+config fwupdate 'main'
+	option auto_check '1'
+	option repo 'yuanhuat/f7015tv3-xe-openwrt-guide'
+	# 镜像走 gh-proxy 镜像站（光猫直连 github.com 不稳定）
+	option mirror 'https://gh-proxy.com/'
+	# 留空则自动从 /tmp/sysinfo/board_name 与 model 推断
+	# option device_match 'f7015tv3'

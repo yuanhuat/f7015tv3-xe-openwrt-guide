@@ -57,6 +57,10 @@ jobs:
           repository: fxfall/ZWRT
           ref: ${{ env.UPSTREAM }}
           persist-credentials: false
+          # 必须拉全历史：scripts/getver.sh 用 git rev-list 统计提交数生成
+          # DISTRIB_REVISION（r<count>-<hash>）。浅克隆会让 count=0，
+          # 导致 LuCI fwupdate 永远认为固件已是最新。
+          fetch-depth: 0
 
       - name: Check out customization files (this repository)
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -129,6 +133,7 @@ jobs:
           CONFIG_PACKAGE_luci-app-commands=y
           CONFIG_PACKAGE_luci-app-nlbwmon=y
           CONFIG_PACKAGE_luci-app-arpbind=y
+          CONFIG_PACKAGE_luci-app-fwupdate=y
           CONFIG_PACKAGE_adblock-fast=y
           CONFIG_PACKAGE_luci-app-adblock-fast=y
           CONFIG_PACKAGE_tcpdump=y
@@ -197,6 +202,16 @@ jobs:
           out.mkdir()
           for f in [image, target/'profiles.json', *target.glob('*.buildinfo'), *target.glob('*f7015tv3.manifest')]:
               shutil.copyfile(f, out/f.name)
+          # fwupdate (LuCI 固件更新页) 要求镜像名以 -r<count>-<hash>.bin 结尾。
+          # 构建出的名字只有 -squashfs-sysupgrade.bin，这里额外生成一个带
+          # DISTRIB_REVISION 的副本（内容完全相同），让 LuCI 能识别。
+          rev_file = target / 'version.buildinfo'
+          revision = rev_file.read_text().strip() if rev_file.exists() else ''
+          if revision and image.name.endswith('-squashfs-sysupgrade.bin'):
+              base = image.name[:-len('-squashfs-sysupgrade.bin')]
+              alias = out / f'{base}-{revision}.bin'
+              shutil.copyfile(image, alias)
+              print('fwupdate alias:', alias.name)
           PY
           git rev-parse HEAD > dist/upstream-commit.txt
           ./scripts/diffconfig.sh > dist/build.config
@@ -225,7 +240,6 @@ jobs:
           gh release create "$tag" dist/*.bin dist/SHA256SUMS dist/upstream-commit.txt \
             --repo "${{ github.repository }}" \
             --title "F7015TV3 ZWRT $tag" \
-            --prerelease \
             --notes-file /tmp/notes.md
 
       - name: Save private build artifact

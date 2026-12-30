@@ -1,0 +1,3 @@
+# 固件体积大，放在 GitHub Releases，不进 git
+firmware/*.bin
+firmware/*.itb

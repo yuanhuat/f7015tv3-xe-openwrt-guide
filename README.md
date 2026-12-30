@@ -29,6 +29,19 @@
 3. **LOID 要手动填**（ZWRT 默认不回填原厂 LOID）。
 4. **U-Boot 环境变量**决定启动链：先 flash kernel → 失败则 TFTP 拉内存版 → 再失败回退 `zxboot`。
 
+## 固件
+
+固件体积较大，放在 [Releases](https://github.com/yuanhuat/f7015tv3-xe-openwrt-guide/releases)：
+
+| 文件 | 用途 |
+|---|---|
+| `zwrt-f7015tv3-openclash-myos-v4.6-sysupgrade.bin` | 正式固件（社区定制版，实际刷机用的） |
+| `zwrt-zte-zx279133-zte_f7015tv3-squashfs-sysupgrade.bin` | 官方 ZWRT 标准版（自编译） |
+| `F7015TV3-initramfs.itb` | 内存版，**只能 TFTP 引导** |
+| `SHA256SUMS` | 校验清单 |
+
+> ⚠️ `initramfs.itb` 绝不能当 sysupgrade 包刷。
+
 ## 目录
 
 - [docs/01-准备与前置条件.md](docs/01-准备与前置条件.md)

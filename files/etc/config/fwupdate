@@ -1,7 +1,8 @@
 config fwupdate 'main'
 	option auto_check '1'
 	option repo 'yuanhuat/f7015tv3-xe-openwrt-guide'
-	# 镜像走 gh-proxy 镜像站（光猫直连 github.com 不稳定）
-	option mirror 'https://gh-proxy.com/'
-	# 留空则自动从 /tmp/sysinfo/board_name 与 model 推断
+	# API 与镜像下载都走官方 GitHub。
+	# 注：未认证 API 限 60 次/小时，且出口 IP 共享时容易 403；
+	# 若光猫出口经过代理，限额按代理出口计算，更容易耗尽。
+	# option mirror ''      # 需要加速下载时可填镜像前缀
 	# option device_match 'f7015tv3'

@@ -28,6 +28,14 @@
 2. **光口模式要改成 `10gepon_asym`**（默认是 `xgpon`），改完要重启一次。
 3. **LOID 要手动填**（ZWRT 默认不回填原厂 LOID）。
 4. **U-Boot 环境变量**决定启动链：先 flash kernel → 失败则 TFTP 拉内存版 → 再失败回退 `zxboot`。
+5. **ARM + 硬件 offload 下不要开 RPS/packet_steering。** 社区实测（OpenWrt-NetTune）
+   开了硬件加速的 ARM 路由器再开数据包引导可能反而变慢。本机 `flow_offloading_hw=1`，
+   `packet_steering=0`、RPS 全 0 是正确配置。
+6. **SQM 与硬件 offload 互斥**（OpenWrt 官方 Wiki）。本机 SQM 关、硬件 offload 开。
+7. **`nf_conntrack_max` 会被"启动太早"吃掉。** sysctl 服务在 S11 跑，而 `nf_conntrack`
+   由 firewall(S19) 按需加载；S11 时 `/proc/sys/net/netfilter/` 还没这些文件，
+   `sysctl -e` 静默跳过，内核按默认 buckets 算出 131072。修法：加一个 S99 的
+   `sysctl-late` 服务再应用一次。
 
 ## 固件
 
@@ -35,10 +43,15 @@
 
 | 文件 | 用途 |
 |---|---|
-| `zwrt-f7015tv3-openclash-myos-v4.6-sysupgrade.bin` | 正式固件（社区定制版，实际刷机用的） |
+| `build-N` Release | **自编译定制版**（推荐），含 BBR/DHCP 修复/IPv6/插件/fwupdate |
+| `zwrt-f7015tv3-openclash-myos-v4.6-sysupgrade.bin` | 社区定制版 v4.6（初始刷机用的） |
 | `zwrt-zte-zx279133-zte_f7015tv3-squashfs-sysupgrade.bin` | 官方 ZWRT 标准版（自编译） |
 | `F7015TV3-initramfs.itb` | 内存版，**只能 TFTP 引导** |
 | `SHA256SUMS` | 校验清单 |
+
+> `build-N` 里有两个镜像，**内容完全相同**：
+> `...-r<count>-<hash>.bin` 是给 LuCI 固件更新页识别用的（带 revision 后缀），
+> `...-squashfs-sysupgrade.bin` 是标准名。刷哪个都一样。
 
 > ⚠️ `initramfs.itb` 绝不能当 sysupgrade 包刷。
 
@@ -62,6 +75,7 @@
 | upnp | UPnP/NAT-PMP |
 | zte-sqm | ZTE NPU 限速/QoS |
 | adblock-fast | DNS 去广告（轻量） |
+| **fwupdate** + luci-app-fwupdate | **固件更新页**（系统 → Firmware Update） |
 | tcpdump / mtr / ethtool / ip-full | 抓包与网络诊断 |
 
 内核与启动优化（首次启动脚本自动设置）：
@@ -70,41 +84,55 @@
 |---|---|
 | 拥塞控制 | BBR（`firewall.@defaults[0].tcpcca=bbr`） |
 | 队列调度 | fq |
-| sysctl | somaxconn 8192、conntrack 262144、tcp_fastopen 3 等 |
+| sysctl | 16MB 缓冲、backlog 10000、conntrack 262144、tcp_fastopen 3、no_metrics_save |
+| conntrack 时机 | S99 `sysctl-late` 再应用一次（见关键结论 7） |
 | IPv6 | 自动创建 wan6（dhcpv6 + 前缀请求） |
 | DHCP | 自动 `dhcp.lan.force=1` 并补 `/bin/ipcalc` 链接 |
+| watchcat | ping 目标改为 4 个国内地址（223.5.5.5 等），避免 8.8.8.8 高延迟误重启 |
 
-## 一键更新固件
+## 更新固件
 
-固件内置 `/usr/bin/fw-update`，**在光猫本机执行**，不需要电脑：
+有**两条路**，都保留配置：
+
+### 1. LuCI 页面（推荐）
+
+**系统 → Firmware Update**（`luci-app-fwupdate`，基于上游 `fwupdate`）。
+
+- 自动检查 / 手动检查
+- 显示版本、Release 说明、下载进度
+- 下载后校验 SHA256 再升级
+- 可「忽略此版本」
+
+命令行等价：
 
 ```sh
-fw-update check    # 只检查有没有新版本
-fw-update          # 下载 + 校验 SHA256 + sysupgrade（保留配置）
+fwupdate status     # 看当前状态（JSON）
+fwupdate check      # 查最新 Release
+fwupdate download   # 下载并校验
+fwupdate upgrade    # 刷入（默认保留配置）
 ```
 
-也可以从 **LuCI → 系统 → 自定义命令** 点按钮（首次启动会自动注册）：
+### 2. 自定义命令按钮（`fw-update`）
+
+**系统 → 自定义命令**，首次启动自动注册：
 
 | 按钮 | 命令 |
 |---|---|
 | 检查固件更新 | `/usr/bin/fw-update check` |
 | 一键更新固件（下载校验后刷入，保留配置） | `/usr/bin/fw-update` |
 
-### 它做了什么
+`fw-update` 是自写脚本，**只认 `build-` 前缀的 tag**（`fw-backup-*` 是备份 Release，
+绝不会被当成升级目标），从 `releases.atom` 取版本，走官方 GitHub 下载，校验 SHA256 后 `sysupgrade`。
 
-1. 从 `releases.atom` 取最新 tag（**只认 `build-` 前缀**，仓库里
-   `fw-backup-*` 是固件备份 Release，绝不会被当成升级目标）
-2. 下载 `SHA256SUMS`，从里面挑出 sysupgrade 镜像名
-3. 下载镜像，`sha256sum -c` 校验
-4. 检查 tar 结构里是否有 `sysupgrade-*/root`
-5. `sysupgrade` 刷入 —— **不加 `-n`，保留配置**
-
-### 两个实机踩过的坑
+### 实机踩过的坑
 
 | 坑 | 处理 |
 |---|---|
-| 光猫直连 github.com 超时/TLS 失败、API 403 限流 | 默认走 `gh-proxy.com` 镜像；可用 `FW_MIRROR` 覆盖，设为空则直连 |
-| 版本检测可能把备份 Release 当最新版 | 用 `FW_TAG_PREFIX`（默认 `build-`）过滤，找不到就明确报「还没有自动构建的 Release」 |
+| fwupdate 要求镜像名以 `-r<count>-<hash>.bin` 结尾 | 构建时额外生成带 revision 的别名（内容相同） |
+| fwupdate 跳过 prerelease | 定时构建发布正式 Release（不带 `--prerelease`） |
+| `DISTRIB_REVISION` 的 count 为 0（浅克隆导致） | checkout 加 `fetch-depth: 0` 拉全历史 |
+| GitHub API 未认证限 60 次/小时，出口 IP 共享时 403 | 等一小时自动恢复；fwupdate 每天只查一次 |
+| 光猫直连 github.com 有时超时/TLS 失败 | `fw-update` 默认走 `gh-proxy.com`；`fwupdate` 走官方，可用 `mirror` 加速 |
 
 ### 自动构建
 
@@ -112,8 +140,10 @@ fw-update          # 下载 + 校验 SHA256 + sysupgrade（保留配置）
 
 - 先 `git ls-remote` 比对上游 HEAD 与固定提交，**没变就跳过构建**
 - 有变化时仍按**固定提交**构建，只在 Summary 提示「上游已前进」
-- 定时构建成功会**自动发布 prerelease**（tag `build-<run_number>`）
-- 手动触发（workflow_dispatch）只构建不发布，可用 `upstream` 输入指定提交
+- **定时**构建成功会**自动发布 Release**（tag `build-<run_number>`，正式版，非 prerelease）
+- **手动**触发（workflow_dispatch）只构建不发布，可用 `upstream` 输入指定提交
+
+> 为什么手动不发布：手动触发多为调试，避免刷出半成品版本。要发布就等定时，或手动 `gh release create`。
 
 ## 目录
 

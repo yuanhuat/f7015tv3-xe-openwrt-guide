@@ -87,6 +87,12 @@ jobs:
           CONFIG_PACKAGE_luci-app-commands=y
           CONFIG_PACKAGE_luci-app-nlbwmon=y
           CONFIG_PACKAGE_luci-app-arpbind=y
+          CONFIG_PACKAGE_adblock-fast=y
+          CONFIG_PACKAGE_luci-app-adblock-fast=y
+          CONFIG_PACKAGE_tcpdump=y
+          CONFIG_PACKAGE_mtr=y
+          CONFIG_PACKAGE_ethtool=y
+          CONFIG_PACKAGE_ip-full=y
           CONFIG
           make defconfig
           grep -Fxq 'CONFIG_TARGET_zte_zx279133_DEVICE_zte_f7015tv3=y' .config

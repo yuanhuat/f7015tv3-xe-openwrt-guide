@@ -42,6 +42,36 @@
 
 > ⚠️ `initramfs.itb` 绝不能当 sysupgrade 包刷。
 
+## 内置插件
+
+固件已内置以下插件（首次启动自动生效，无需手动安装）：
+
+| 插件 | 用途 |
+|---|---|
+| OpenClash | 代理（含 fake-ip DNS、规则分流） |
+| WireGuard | VPN（luci-proto-wireguard + wireguard-tools + kmod-wireguard） |
+| DDNS | 动态域名 |
+| ttyd | Web 终端 |
+| vnstat2 | 流量统计 |
+| https-dns-proxy | DoH 上游 DNS |
+| wakeonlan | 网络唤醒 |
+| watchcat | 断网自动重启 |
+| commands | 自定义命令按钮 |
+| nlbwmon | 按设备流量统计 |
+| arpbind | IP/MAC 绑定 |
+| upnp | UPnP/NAT-PMP |
+| zte-sqm | ZTE NPU 限速/QoS |
+
+内核与启动优化（首次启动脚本自动设置）：
+
+| 项目 | 内容 |
+|---|---|
+| 拥塞控制 | BBR（`firewall.@defaults[0].tcpcca=bbr`） |
+| 队列调度 | fq |
+| sysctl | somaxconn 8192、conntrack 262144、tcp_fastopen 3 等 |
+| IPv6 | 自动创建 wan6（dhcpv6 + 前缀请求） |
+| DHCP | 自动 `dhcp.lan.force=1` 并补 `/bin/ipcalc` 链接 |
+
 ## 目录
 
 - [docs/01-准备与前置条件.md](docs/01-准备与前置条件.md)

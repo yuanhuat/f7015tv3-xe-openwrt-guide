@@ -112,6 +112,10 @@ jobs:
           CONFIG_PACKAGE_kmod-sched=y
           CONFIG_PACKAGE_kmod-sched-core=y
           CONFIG_PACKAGE_luci-compat=y
+          # 关掉 ruby YJIT：它会引入 rust/host 编译，而 rust 1.96 的
+          # download-ci-llvm 地址已 404（上游问题），会导致整个构建失败。
+          # YJIT 只是 Ruby 的 JIT 加速，OpenClash 不需要它。
+          # CONFIG_RUBY_ENABLE_YJIT is not set
           CONFIG_PACKAGE_luci-app-openclash=y
           CONFIG_PACKAGE_luci-app-ddns=y
           CONFIG_PACKAGE_luci-proto-wireguard=y
@@ -142,6 +146,7 @@ jobs:
           grep -Fxq 'CONFIG_PACKAGE_luci-proto-wireguard=y' .config
           grep -Fxq 'CONFIG_PACKAGE_luci-app-ttyd=y' .config
           grep -Fxq 'CONFIG_PACKAGE_luci-app-vnstat2=y' .config
+          grep -Fxq '# CONFIG_RUBY_ENABLE_YJIT is not set' .config
           ./scripts/diffconfig.sh
 
       - name: Add custom files (BBR / DHCP force / IPv6 / sysctl / fw-update)

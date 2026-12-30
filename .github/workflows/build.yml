@@ -1,0 +1,128 @@
+name: Build F7015TV3 ZWRT
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: f7015tv3-standard
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 345
+    env:
+      UPSTREAM: 357a899b0bf523a15bd54599cfa7c78432c957d7
+      TZ: UTC
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Prepare disposable GitHub runner
+        run: |
+          set -euo pipefail
+          [[ "$RUNNER_ENVIRONMENT" == github-hosted ]]
+          for dir in /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/share/boost /opt/hostedtoolcache/CodeQL; do
+            if [[ -d "$dir" && "$(realpath -- "$dir")" == "$dir" ]]; then
+              sudo rm -rf -- "$dir"
+            fi
+          done
+          sudo apt-get -o Acquire::Retries=3 update
+          sudo apt-get -o Acquire::Retries=3 install -y --no-install-recommends \
+            ack antlr3 asciidoc autoconf automake autopoint binutils bison build-essential \
+            bzip2 clang cmake cpio curl device-tree-compiler file flex gawk gettext \
+            gcc-multilib g++-multilib git gperf help2man intltool lib32gcc-s1 libc6-dev-i386 \
+            libelf-dev libglib2.0-dev libgmp-dev libltdl-dev libmpc-dev libmpfr-dev \
+            libncurses-dev libpython3-dev libreadline-dev libssl-dev libtool libyaml-dev \
+            lld llvm ninja-build p7zip-full patch pkgconf python3 python3-pip python3-ply \
+            python3-docutils python3-pyelftools python3-setuptools qemu-utils re2c rsync \
+            scons squashfs-tools subversion swig texinfo time uglifyjs unzip wget xmlto \
+            xsltproc xxd zlib1g-dev zstd
+          df -h .
+
+      - name: Check out pinned upstream (no local device files)
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          repository: fxfall/ZWRT
+          ref: ${{ env.UPSTREAM }}
+          persist-credentials: false
+
+      - name: Resolve F7015TV3 profile and feeds
+        run: |
+          set -euo pipefail
+          [[ "$(git rev-parse HEAD)" == "$UPSTREAM" ]]
+          ./scripts/feeds update -a || ./scripts/feeds update -a
+          ./scripts/feeds install -a
+          cat > .config <<'CONFIG'
+          CONFIG_TARGET_zte=y
+          CONFIG_TARGET_zte_zx279133=y
+          CONFIG_TARGET_zte_zx279133_DEVICE_zte_f7015tv3=y
+          CONFIG_TARGET_ROOTFS_SQUASHFS=y
+          # CONFIG_TARGET_ROOTFS_INITRAMFS is not set
+          CONFIG_PACKAGE_luci=y
+          CONFIG_LUCI_LANG_zh_Hans=y
+          CONFIG_PACKAGE_luci-i18n-base-zh-cn=y
+          CONFIG_PACKAGE_luci-app-zte-sqm=y
+          CONFIG_PACKAGE_luci-app-prism=y
+          CONFIG_PACKAGE_luci-app-upnp=y
+          CONFIG_PACKAGE_miniupnpd-nftables=y
+          CONFIG_PACKAGE_luci-proto-ppp=y
+          CONFIG_PACKAGE_ppp-mod-pppoe=y
+          CONFIG
+          make defconfig
+          grep -Fxq 'CONFIG_TARGET_zte_zx279133_DEVICE_zte_f7015tv3=y' .config
+          grep -Fxq 'CONFIG_TARGET_ROOTFS_SQUASHFS=y' .config
+          grep -Fxq 'CONFIG_PACKAGE_luci=y' .config
+          ./scripts/diffconfig.sh
+
+      - name: Fetch sources
+        run: make -j4 download || make -j2 download V=s
+
+      - name: Compile standard sysupgrade image
+        run: |
+          set -euo pipefail
+          make -j"$(nproc)" || make -j1 V=s
+
+      - name: Check target, image structure and checksums
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json, pathlib, shutil, tarfile
+          target = pathlib.Path('bin/targets/zte/zx279133')
+          profiles = json.loads((target / 'profiles.json').read_text())['profiles']
+          model = profiles['zte_f7015tv3']
+          if 'zte,f7015tv3' not in model['supported_devices']:
+              raise SystemExit('Unexpected compatible string')
+          image, = target.glob('*-zte_f7015tv3-squashfs-sysupgrade.bin')
+          import hashlib
+          digest = hashlib.sha256(image.read_bytes()).hexdigest()
+          if not any(i['name'] == image.name and i['sha256'] == digest for i in model['images']):
+              raise SystemExit('Image does not match profiles.json')
+          with tarfile.open(image, 'r:') as tar:
+              for part in ['CONTROL', 'kernel', 'root']:
+                  entry = tar.getmember('sysupgrade-zte_f7015tv3/' + part)
+                  if not entry.isfile() or entry.size == 0:
+                      raise SystemExit('Missing component: ' + part)
+                  if part == 'kernel' and entry.size > 16 * 1024**2:
+                      raise SystemExit('Oversized kernel')
+          out = pathlib.Path('dist')
+          out.mkdir()
+          for f in [image, target/'profiles.json', *target.glob('*.buildinfo'), *target.glob('*f7015tv3.manifest')]:
+              shutil.copyfile(f, out/f.name)
+          PY
+          git rev-parse HEAD > dist/upstream-commit.txt
+          ./scripts/diffconfig.sh > dist/build.config
+          (cd dist && sha256sum ./* > SHA256SUMS && sha256sum -c SHA256SUMS)
+          printf '### F7015TV3 · standard sysupgrade only\n\nUpstream: %s\n\n' "$UPSTREAM" >> "$GITHUB_STEP_SUMMARY"
+          grep 'sysupgrade.bin$' dist/SHA256SUMS >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Save private build artifact
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: F7015TV3-ZWRT-357a899-run-${{ github.run_number }}
+          path: dist/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7

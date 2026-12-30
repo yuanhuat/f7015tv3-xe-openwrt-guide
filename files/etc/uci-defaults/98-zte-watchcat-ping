@@ -1,0 +1,18 @@
+#!/bin/sh
+# 首次启动：把 watchcat 的 ping 目标换成国内地址。
+# 默认的 8.8.8.8 在国内延迟约 190ms 且抖动大，容易误判断网导致光猫重启。
+# 逻辑：watchcat 对多个 pinghosts 是"任一成功即算通"，所以加多个目标更稳。
+[ -f /etc/config/watchcat ] || exit 0
+uci -q get watchcat.@watchcat[0] >/dev/null 2>&1 || exit 0
+
+# 实机测过：223.5.5.5 / 223.6.6.6 / 119.29.29.29 / 180.76.76.76 可 ping 通；
+# 114.114.114.114 与 114.114.115.115 在当前线路 ping 不通，故不选。
+TARGETS='223.5.5.5 223.6.6.6 119.29.29.29 180.76.76.76'
+
+cur=$(uci -q get watchcat.@watchcat[0].pinghosts)
+[ "$cur" = "$TARGETS" ] && exit 0
+
+uci -q set watchcat.@watchcat[0].pinghosts="$TARGETS"
+uci -q commit watchcat
+/etc/init.d/watchcat restart 2>/dev/null || true
+exit 0

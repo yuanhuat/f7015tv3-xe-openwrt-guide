@@ -1,0 +1,19 @@
+#!/bin/sh
+# 首次启动：注册 LuCI 自定义命令，用于一键检查/更新固件。
+[ -x /usr/bin/fw-update ] || exit 0
+uci -q get luci.fw_update_check >/dev/null 2>&1 && exit 0
+
+uci -q set luci.fw_update_check='command'
+uci -q set luci.fw_update_check.name='检查固件更新'
+uci -q set luci.fw_update_check.command='/usr/bin/fw-update check'
+uci -q set luci.fw_update_check.param='0'
+uci -q set luci.fw_update_check.public='0'
+
+uci -q set luci.fw_update_run='command'
+uci -q set luci.fw_update_run.name='一键更新固件（下载校验后刷入，保留配置）'
+uci -q set luci.fw_update_run.command='/usr/bin/fw-update'
+uci -q set luci.fw_update_run.param='0'
+uci -q set luci.fw_update_run.public='0'
+
+uci -q commit luci
+exit 0

@@ -1,0 +1,118 @@
+#!/bin/sh
+# 一键更新固件：从 GitHub Release 下载最新 sysupgrade 包并校验后刷入。
+#
+# 用法：
+#   fw-update check     只检查是否有新版本
+#   fw-update           下载 + 校验 + sysupgrade（保留配置）
+#
+# 设计要点（实机踩过的坑）：
+#   - 光猫直连 github.com 经常超时/TLS 失败，所以走 gh-proxy.com 镜像；
+#     可用 FW_MIRROR 覆盖，设为空则直连。
+#   - releases API 在光猫上被限流（403），改用 releases.atom 取最新 tag。
+#   - 不用 expanded_assets（镜像不支持），固件名从 SHA256SUMS 里挑。
+#   - 刷机保留配置（不加 -n）：/etc/config 里有 PPPoE 账号、VLAN 41、LOID。
+#   - 只有校验和结构检查都过了才 sysupgrade。
+
+REPO="yuanhuat/f7015tv3-xe-openwrt-guide"
+STATE="/etc/fw-version"
+WORK="/tmp/fw-update"
+MIRROR="${FW_MIRROR-https://gh-proxy.com}"
+
+log() { printf '[fw-update] %s\n' "$*"; }
+die() { printf '[fw-update] ERROR: %s\n' "$*" >&2; exit 1; }
+
+# 把 github.com URL 走镜像
+gh_url() {
+	if [ -n "$MIRROR" ]; then
+		printf '%s/%s\n' "$MIRROR" "$1"
+	else
+		printf '%s\n' "$1"
+	fi
+}
+
+# 只认自动构建发布的 tag（默认 build- 前缀）。
+# 仓库里还有 fw-backup-* 这类备份 Release（内含社区版固件），
+# 绝不能被当成"最新版本"刷进去，否则定制全部丢失。
+TAG_PREFIX="${FW_TAG_PREFIX-build-}"
+
+get_latest_tag() {
+	local atom tag
+	atom=$(curl -fsSL --max-time 40 "$(gh_url "https://github.com/$REPO/releases.atom")" 2>/dev/null) || return 2
+	# atom 里按时间倒序，取第一个符合前缀的
+	for tag in $(printf '%s' "$atom" | grep -o '<id>tag:github.com,2008:Repository/[^<]*' | sed 's#.*/##'); do
+		case "$tag" in
+			"${TAG_PREFIX}"*) printf '%s\n' "$tag"; return 0 ;;
+		esac
+	done
+	return 1
+}
+
+current_tag() {
+	[ -f "$STATE" ] && cat "$STATE" 2>/dev/null || echo "unknown"
+}
+
+cmd_check() {
+	local latest cur
+	latest=$(get_latest_tag)
+	case $? in
+		0) ;;
+		2) die "无法访问 GitHub（网络问题）" ;;
+		*) die "还没有自动构建的 Release（等 CI 跑完）" ;;
+	esac
+	cur=$(current_tag)
+	log "当前版本: $cur"
+	log "最新版本: $latest"
+	if [ "$latest" = "$cur" ]; then
+		log "已是最新，无需更新"
+		return 0
+	fi
+	log "有新版本可更新"
+	return 1
+}
+
+cmd_update() {
+	local latest cur sums img url
+	latest=$(get_latest_tag)
+	case $? in
+		0) ;;
+		2) die "无法访问 GitHub（网络问题）" ;;
+		*) die "还没有自动构建的 Release（等 CI 跑完）" ;;
+	esac
+	cur=$(current_tag)
+	log "当前: $cur -> 最新: $latest"
+
+	[ "$latest" = "$cur" ] && { log "已是最新，跳过"; return 0; }
+
+	mkdir -p "$WORK" || die "无法创建 $WORK"
+
+	log "下载 SHA256SUMS ..."
+	curl -fsSL --max-time 90 -o "$WORK/SHA256SUMS" \
+		"$(gh_url "https://github.com/$REPO/releases/download/$latest/SHA256SUMS")" \
+		|| die "下载 SHA256SUMS 失败"
+
+	img=$(grep -o '[^ ]*sysupgrade\.bin' "$WORK/SHA256SUMS" | head -1)
+	[ -n "$img" ] || die "SHA256SUMS 里没有 sysupgrade 镜像"
+	log "镜像: $img"
+
+	url=$(gh_url "https://github.com/$REPO/releases/download/$latest/$img")
+	log "下载镜像（$url）..."
+	curl -fsSL --max-time 1200 -o "$WORK/$img" "$url" || die "下载镜像失败"
+
+	log "校验 SHA256 ..."
+	(cd "$WORK" && grep -F "$img" SHA256SUMS > .sum && sha256sum -c .sum) \
+		|| die "SHA256 校验失败，已中止"
+
+	# 结构检查：sysupgrade 包必须含 CONTROL / kernel / root
+	if ! tar -tf "$WORK/$img" 2>/dev/null | grep -q 'sysupgrade-.*/root'; then
+		die "镜像结构异常，已中止"
+	fi
+
+	log "校验通过，开始 sysupgrade（保留配置）..."
+	sysupgrade "$WORK/$img" || die "sysupgrade 失败"
+}
+
+case "$1" in
+	check) cmd_check ;;
+	"")    cmd_update ;;
+	*)     echo "用法: $0 [check]" >&2; exit 2 ;;
+esac

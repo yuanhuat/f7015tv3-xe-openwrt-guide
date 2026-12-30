@@ -1,9 +1,17 @@
 name: Build F7015TV3 ZWRT
 on:
   workflow_dispatch:
+    inputs:
+      upstream:
+        description: 'Upstream commit to build (empty = pinned in env)'
+        required: false
+        type: string
+  schedule:
+    # 每天 02:00 (Asia/Shanghai) 检查上游是否有新提交
+    - cron: '0 18 * * *'
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: f7015tv3-standard
@@ -14,7 +22,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 345
     env:
-      UPSTREAM: 357a899b0bf523a15bd54599cfa7c78432c957d7
+      UPSTREAM_PINNED: 357a899b0bf523a15bd54599cfa7c78432c957d7
+      UPSTREAM: ${{ inputs.upstream || '357a899b0bf523a15bd54599cfa7c78432c957d7' }}
       TZ: UTC
     defaults:
       run:
@@ -49,7 +58,36 @@ jobs:
           ref: ${{ env.UPSTREAM }}
           persist-credentials: false
 
+      - name: Check out customization files (this repository)
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          path: custom-repo
+          persist-credentials: false
+
+      - name: Check upstream for newer commits
+        id: upstream_check
+        run: |
+          set -euo pipefail
+          if [[ "${{ github.event_name }}" != "schedule" ]]; then
+            echo "should_build=true" >> "$GITHUB_OUTPUT"
+            echo "Scheduled-only freshness check skipped (manual trigger)."
+            exit 0
+          fi
+          latest=$(git ls-remote https://github.com/fxfall/ZWRT.git HEAD | awk '{print $1}')
+          echo "latest upstream: $latest"
+          echo "pinned upstream: $UPSTREAM"
+          if [[ "$latest" == "$UPSTREAM" ]]; then
+            echo "should_build=false" >> "$GITHUB_OUTPUT"
+            echo "Upstream unchanged since pinned commit; skipping build."
+          else
+            echo "should_build=true" >> "$GITHUB_OUTPUT"
+            echo "Upstream has new commits ($latest); building pinned $UPSTREAM is intentional."
+            echo "### Upstream advanced" >> "$GITHUB_STEP_SUMMARY"
+            echo "Latest: `$latest` (pinned: `$UPSTREAM`)" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
       - name: Resolve F7015TV3 profile and feeds
+        if: steps.upstream_check.outputs.should_build == 'true'
         run: |
           set -euo pipefail
           [[ "$(git rev-parse HEAD)" == "$UPSTREAM" ]]
@@ -106,76 +144,27 @@ jobs:
           grep -Fxq 'CONFIG_PACKAGE_luci-app-vnstat2=y' .config
           ./scripts/diffconfig.sh
 
-      - name: Add custom files (BBR / DHCP force / sysctl)
+      - name: Add custom files (BBR / DHCP force / IPv6 / sysctl / fw-update)
+        if: steps.upstream_check.outputs.should_build == 'true'
         run: |
           set -euo pipefail
-          mkdir -p files/etc/uci-defaults files/etc/sysctl.d
-          cat > files/etc/uci-defaults/99-zte-onu-dhcp-force <<'EOF'
-          #!/bin/sh
-          # dnsmasq init 调用 ipcalc，但上游只提供 ipcalc.sh，需要补链接
-          [ -e /bin/ipcalc ] || ln -sf /bin/ipcalc.sh /bin/ipcalc
-          [ -x /usr/sbin/dnsmasq ] || exit 0
-          uci -q get dhcp.lan >/dev/null || exit 0
-          uci -q set dhcp.lan.dhcpv4=server
-          uci -q set dhcp.lan.force=1
-          uci -q commit dhcp
-          exit 0
-          EOF
-          cat > files/etc/uci-defaults/99-zte-bbr <<'EOF'
-          #!/bin/sh
-          modprobe -q tcp_bbr 2>/dev/null
-          if grep -qw bbr /proc/sys/net/ipv4/tcp_available_congestion_control 2>/dev/null; then
-              uci -q set firewall.@defaults[0].tcpcca='bbr'
-              uci -q commit firewall
-              sysctl -w net.ipv4.tcp_congestion_control=bbr >/dev/null 2>&1
-          fi
-          if modprobe -q sch_fq 2>/dev/null; then
-              sysctl -w net.core.default_qdisc=fq >/dev/null 2>&1
-          fi
-          exit 0
-          EOF
-          cat > files/etc/sysctl.d/99-optimize.conf <<'EOF'
-          net.core.somaxconn=8192
-          net.core.netdev_max_backlog=4096
-          net.ipv4.tcp_max_syn_backlog=8192
-          net.ipv4.tcp_tw_reuse=1
-          net.ipv4.tcp_fin_timeout=15
-          net.ipv4.tcp_slow_start_after_idle=0
-          net.ipv4.tcp_mtu_probing=1
-          net.ipv4.tcp_notsent_lowat=16384
-          net.ipv4.tcp_fastopen=3
-          net.netfilter.nf_conntrack_max=262144
-          net.netfilter.nf_conntrack_buckets=65536
-          net.netfilter.nf_conntrack_tcp_timeout_established=7440
-          net.netfilter.nf_conntrack_tcp_timeout_time_wait=30
-          net.netfilter.nf_conntrack_tcp_timeout_close_wait=30
-          net.netfilter.nf_conntrack_tcp_timeout_fin_wait=30
-          EOF
-          cat > files/etc/uci-defaults/99-zte-ipv6 <<'EOF'
-          #!/bin/sh
-          [ -x /sbin/uci ] || exit 0
-          if ! uci -q get network.wan6 >/dev/null 2>&1; then
-              uci -q set network.wan6=interface
-              uci -q set network.wan6.device='@wan'
-              uci -q set network.wan6.proto='dhcpv6'
-              uci -q set network.wan6.reqaddress='try'
-              uci -q set network.wan6.reqprefix='auto'
-              uci -q commit network
-          fi
-          exit 0
-          EOF
-          chmod +x files/etc/uci-defaults/99-zte-onu-dhcp-force files/etc/uci-defaults/99-zte-bbr files/etc/uci-defaults/99-zte-ipv6
+          mkdir -p files
+          cp -a custom-repo/files/. files/
+          chmod +x files/etc/uci-defaults/* files/usr/bin/* 2>/dev/null || true
           find files -type f | sort
 
       - name: Fetch sources
+        if: steps.upstream_check.outputs.should_build == 'true'
         run: make -j4 download || make -j2 download V=s
 
       - name: Compile standard sysupgrade image
+        if: steps.upstream_check.outputs.should_build == 'true'
         run: |
           set -euo pipefail
           make -j"$(nproc)" || make -j1 V=s
 
       - name: Check target, image structure and checksums
+        if: steps.upstream_check.outputs.should_build == 'true'
         run: |
           set -euo pipefail
           python3 - <<'PY'
@@ -208,10 +197,35 @@ jobs:
           printf '### F7015TV3 · standard sysupgrade only\n\nUpstream: %s\n\n' "$UPSTREAM" >> "$GITHUB_STEP_SUMMARY"
           grep 'sysupgrade.bin$' dist/SHA256SUMS >> "$GITHUB_STEP_SUMMARY"
 
+      - name: Publish prerelease
+        if: steps.upstream_check.outputs.should_build == 'true' && github.event_name == 'schedule'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag="build-${{ github.run_number }}"
+          image="$(basename "$(ls dist/*sysupgrade.bin)")"
+          cat > /tmp/notes.md <<EOF
+          自动构建，上游提交 \`$UPSTREAM\`。
+
+          包含：BBR/fq、DHCP force + ipcalc、IPv6 wan6、sysctl 优化、OpenClash/WireGuard/DDNS 等插件。
+
+          镜像：\`$image\`
+          校验：\`SHA256SUMS\`
+
+          **一键更新**：光猫上运行 \`fw-update\`（LuCI → 系统 → 自定义命令）。
+          EOF
+          gh release create "$tag" dist/*.bin dist/SHA256SUMS dist/upstream-commit.txt \
+            --repo "${{ github.repository }}" \
+            --title "F7015TV3 ZWRT $tag" \
+            --prerelease \
+            --notes-file /tmp/notes.md
+
       - name: Save private build artifact
+        if: steps.upstream_check.outputs.should_build == 'true'
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
-          name: F7015TV3-ZWRT-357a899-run-${{ github.run_number }}
+          name: F7015TV3-ZWRT-${{ github.run_number }}
           path: dist/
           if-no-files-found: error
           compression-level: 0

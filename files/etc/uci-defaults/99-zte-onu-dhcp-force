@@ -1,6 +1,8 @@
 #!/bin/sh
 # 首次启动：确保 LAN DHCP 启用，并强制启动（上游默认会因检测到
 # 其他 DHCP 服务器而拒绝生成 dhcp-range）。
+# dnsmasq init 调用 ipcalc，但上游只提供 ipcalc.sh，需要补链接
+[ -e /bin/ipcalc ] || ln -sf /bin/ipcalc.sh /bin/ipcalc
 [ -x /usr/sbin/dnsmasq ] || exit 0
 uci -q get dhcp.lan >/dev/null || exit 0
 uci -q set dhcp.lan.dhcpv4=server

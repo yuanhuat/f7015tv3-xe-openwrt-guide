@@ -1,0 +1,12 @@
+#!/bin/sh
+# 首次启动：创建 wan6 接口，让 PPPoE 能拿到 IPv6 前缀并下发到 LAN。
+[ -x /sbin/uci ] || exit 0
+if ! uci -q get network.wan6 >/dev/null 2>&1; then
+	uci -q set network.wan6=interface
+	uci -q set network.wan6.device='@wan'
+	uci -q set network.wan6.proto='dhcpv6'
+	uci -q set network.wan6.reqaddress='try'
+	uci -q set network.wan6.reqprefix='auto'
+	uci -q commit network
+fi
+exit 0

@@ -157,7 +157,7 @@ jobs:
           set -euo pipefail
           mkdir -p files
           cp -a custom-repo/files/. files/
-          chmod +x files/etc/uci-defaults/* files/usr/bin/* 2>/dev/null || true
+          chmod +x files/etc/uci-defaults/* files/usr/bin/* files/etc/init.d/* 2>/dev/null || true
           find files -type f | sort
 
       - name: Fetch sources

@@ -1,0 +1,17 @@
+#!/bin/sh /etc/rc.common
+# 启动顺序靠后（S99），确保 firewall(S19) 已经加载 nf_conntrack 之后
+# 再应用 conntrack 相关的 sysctl。
+#
+# 背景：sysctl 服务在 S11 运行，此时 nf_conntrack 还没被加载，
+# /proc/sys/net/netfilter/nf_conntrack_* 不存在，sysctl -e 会静默跳过，
+# 导致 nf_conntrack_max/buckets 用了内核默认值（131072）。
+START=99
+
+boot() {
+	[ -f /etc/sysctl.d/99-optimize.conf ] || return 0
+	sysctl -e -p /etc/sysctl.d/99-optimize.conf >/dev/null 2>&1
+}
+
+start() {
+	boot
+}

@@ -1,0 +1,5 @@
+#!/bin/sh
+# 首次启动：启用 sysctl-late（S99），让 conntrack 参数在 firewall 加载模块后生效。
+[ -x /etc/init.d/sysctl-late ] || exit 0
+/etc/init.d/sysctl-late enable 2>/dev/null || true
+exit 0

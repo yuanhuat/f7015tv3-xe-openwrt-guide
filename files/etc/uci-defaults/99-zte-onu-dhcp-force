@@ -1,0 +1,9 @@
+#!/bin/sh
+# 首次启动：确保 LAN DHCP 启用，并强制启动（上游默认会因检测到
+# 其他 DHCP 服务器而拒绝生成 dhcp-range）。
+[ -x /usr/sbin/dnsmasq ] || exit 0
+uci -q get dhcp.lan >/dev/null || exit 0
+uci -q set dhcp.lan.dhcpv4=server
+uci -q set dhcp.lan.force=1
+uci -q commit dhcp
+exit 0

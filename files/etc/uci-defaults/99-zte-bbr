@@ -1,0 +1,17 @@
+#!/bin/sh
+# 首次启动：启用 BBR + fq，并应用网络优化参数。
+# BBR 通过 firewall.@defaults[0].tcpcca 生效（fw4 补丁支持）。
+# 若内核未提供 BBR，则静默跳过，不影响启动。
+
+# 1) 拥塞控制：BBR
+if grep -qw bbr /proc/sys/net/ipv4/tcp_available_congestion_control 2>/dev/null; then
+	uci -q set firewall.@defaults[0].tcpcca='bbr'
+	uci -q commit firewall
+fi
+
+# 2) 队列调度：fq（BBR 配套，需 kmod-sched 提供 sch_fq）
+if [ -e /lib/modules/$(uname -r)/sch_fq.ko ] || modprobe -q sch_fq 2>/dev/null; then
+	sysctl -w net.core.default_qdisc=fq >/dev/null 2>&1
+fi
+
+exit 0

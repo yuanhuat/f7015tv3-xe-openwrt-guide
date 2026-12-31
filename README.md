@@ -45,10 +45,10 @@
 
 | Release | 内容 |
 |---|---|
-| **`build-11`**（Latest） | 自编译定制版：BBR/fq、DHCP 修复、IPv6、homeproxy、fwupdate 等 |
+| **`build-12`**（Latest） | 自编译定制版：BBR/fq、DHCP 修复、IPv6、homeproxy、fwupdate、adblock-fast 等 |
 | `fw-backup-20261230` | 原厂 + 社区版备份（救砖用，**勿删**） |
 
-`build-11` 里有两个镜像，**内容完全相同**：
+`build-12` 里有两个镜像，**内容完全相同**：
 - `...-r<count>-<hash>.bin` —— 给 LuCI 固件更新页识别用（带 revision 后缀）
 - `...-squashfs-sysupgrade.bin` —— 标准名
 
@@ -65,7 +65,7 @@
 | DDNS | 动态域名 |
 | ttyd | Web 终端 |
 | vnstat2 | 流量统计 |
-| https-dns-proxy | DoH 上游 DNS |
+| ~~https-dns-proxy~~ | **build-12 起关闭**（与 homeproxy 的 DNS 重复） |
 | wakeonlan | 网络唤醒 |
 | watchcat | 断网自动重启 |
 | commands | 自定义命令按钮 |
@@ -73,7 +73,7 @@
 | arpbind | IP/MAC 绑定 |
 | upnp | UPnP/NAT-PMP |
 | zte-sqm | ZTE NPU 限速/QoS |
-| adblock-fast | DNS 去广告（轻量） |
+| adblock-fast | DNS 去广告（build-12 起默认开启，Hagezi Pro + OISD Big） |
 | **fwupdate** + luci-app-fwupdate | **固件更新页**（系统 → Firmware Update） |
 | tcpdump / mtr / ethtool / ip-full | 抓包与网络诊断 |
 
@@ -143,6 +143,35 @@ fwupdate upgrade    # 刷入（默认保留配置）
 - **手动**触发（workflow_dispatch）只构建不发布，可用 `upstream` 输入指定提交
 
 > 为什么手动不发布：手动触发多为调试，避免刷出半成品版本。要发布就等定时，或手动 `gh release create`。
+
+## 插件优化（build-12）
+
+首次启动脚本 `96-zte-plugin-optimize` 做了这些调整（都经实机验证）：
+
+| 项 | 处理 | 原因 |
+|---|---|---|
+| **https-dns-proxy** | **关闭** | dnsmasq 上游已指向 homeproxy 的 `127.0.0.1#5333`，它只是空转；还会用 nftables 把 LAN 的 53 重定向到自己，与 homeproxy 的 DNS 劫持叠加 |
+| **dnsmasq 缓存** | `cachesize: 0 → 1500` | 默认 0 = 完全不缓存，每次查询都往上转发 |
+| **adblock-fast** | **开启** | 默认关闭且 16 个 blocklist 全部没勾选（这会导致启动失败） |
+| 规则源 | Hagezi - Pro + OISD - Big | 实测拦截 **361,024** 个域名 |
+| 依赖 | gawk / grep / sed / coreutils-sort | adblock-fast 推荐依赖，缺了会告警 |
+
+验证方式：
+
+```sh
+/etc/init.d/adblock-fast status      # is blocking 361024 domains
+nslookup ad-ace.doubleclick.net      # → NXDOMAIN（被拦截）
+nslookup www.qq.com                  # → 正常解析
+```
+
+**没有开启的**（按需自行配置）：
+
+| 插件 | 原因 |
+|---|---|
+| `sqm-npu` | 与硬件 offload 互斥，开了会冲突 |
+| `arpbind` | 需要手动指定 IP/MAC 绑定 |
+| `ddns` | 默认是占位符（yourhost.example.com），有公网 IP 需求再配 |
+| `wol` | 需要时再配 |
 
 ## 代理插件：homeproxy（sing-box）
 

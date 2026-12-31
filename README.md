@@ -41,19 +41,18 @@
 
 固件体积较大，放在 [Releases](https://github.com/yuanhuat/f7015tv3-xe-openwrt-guide/releases)：
 
-| 文件 | 用途 |
+当前保留两个 Release：
+
+| Release | 内容 |
 |---|---|
-| `build-N` Release | **自编译定制版**（推荐），含 BBR/DHCP 修复/IPv6/插件/fwupdate |
-| `zwrt-f7015tv3-openclash-myos-v4.6-sysupgrade.bin` | 社区定制版 v4.6（初始刷机用的） |
-| `zwrt-zte-zx279133-zte_f7015tv3-squashfs-sysupgrade.bin` | 官方 ZWRT 标准版（自编译） |
-| `F7015TV3-initramfs.itb` | 内存版，**只能 TFTP 引导** |
-| `SHA256SUMS` | 校验清单 |
+| **`build-11`**（Latest） | 自编译定制版：BBR/fq、DHCP 修复、IPv6、homeproxy、fwupdate 等 |
+| `fw-backup-20261230` | 原厂 + 社区版备份（救砖用，**勿删**） |
 
-> `build-N` 里有两个镜像，**内容完全相同**：
-> `...-r<count>-<hash>.bin` 是给 LuCI 固件更新页识别用的（带 revision 后缀），
-> `...-squashfs-sysupgrade.bin` 是标准名。刷哪个都一样。
+`build-11` 里有两个镜像，**内容完全相同**：
+- `...-r<count>-<hash>.bin` —— 给 LuCI 固件更新页识别用（带 revision 后缀）
+- `...-squashfs-sysupgrade.bin` —— 标准名
 
-> ⚠️ `initramfs.itb` 绝不能当 sysupgrade 包刷。
+> 旧的 OpenClash 版本（build-5/8/9/10）已删除。
 
 ## 内置插件
 
@@ -147,7 +146,8 @@ fwupdate upgrade    # 刷入（默认保留配置）
 
 ## 代理插件：homeproxy（sing-box）
 
-自 build-10 起，固件**不再包含 OpenClash**，改用 **homeproxy**（sing-box 内核）。
+自 **build-11** 起，固件**不再包含 OpenClash**，改用 **homeproxy**（sing-box 内核）。
+更早的 build-5/8/9/10 都是 OpenClash 版，已从 Releases 删除。
 
 | 项 | 说明 |
 |---|---|

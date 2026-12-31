@@ -19,7 +19,7 @@
 
 - 光口：`EPON_LINK_UP`，LOID 认证 `authenticated`
 - 宽带：`pon.41`（VLAN 41）PPPoE 拨号成功，拿到公网 IP，ping 通
-- 光猫本身做路由 + NAT，**OpenClash 保留可用**（未走桥接）
+- 光猫本身做路由 + NAT，**代理插件可用**（homeproxy/sing-box，未走桥接）
 
 ## 关键结论（先看这里）
 
@@ -61,7 +61,7 @@
 
 | 插件 | 用途 |
 |---|---|
-| OpenClash | 代理（含 fake-ip DNS、规则分流） |
+| **homeproxy**（sing-box） | 代理（sing-box 内核，ImmortalWrt 官方插件） |
 | WireGuard | VPN（luci-proto-wireguard + wireguard-tools + kmod-wireguard） |
 | DDNS | 动态域名 |
 | ttyd | Web 终端 |
@@ -144,6 +144,23 @@ fwupdate upgrade    # 刷入（默认保留配置）
 - **手动**触发（workflow_dispatch）只构建不发布，可用 `upstream` 输入指定提交
 
 > 为什么手动不发布：手动触发多为调试，避免刷出半成品版本。要发布就等定时，或手动 `gh release create`。
+
+## 代理插件：homeproxy（sing-box）
+
+自 build-10 起，固件**不再包含 OpenClash**，改用 **homeproxy**（sing-box 内核）。
+
+| 项 | 说明 |
+|---|---|
+| 插件 | `luci-app-homeproxy`（ImmortalWrt 官方维护） |
+| 内核 | `sing-box`（1.12.x） |
+| 体积 | 插件 1.7 MB + sing-box 39 MB（OpenClash 是 22 MB + ruby/bash/unzip） |
+| 订阅 | **需要 sing-box 格式**，Clash 订阅不能直接用 |
+
+首次启动会自动清理 OpenClash 残留（`97-zte-openclash-cleanup`）：
+防火墙 include、`/etc/config/openclash`、`/etc/openclash/`、启动脚本、以及
+`/lib/upgrade/keep.d/luci-app-openclash`（否则以后升级还会把旧配置带回来）。
+
+> ⚠️ OpenClash 与 homeproxy 的 DNS 劫持/透明代理规则互斥，**不能同时启用**。
 
 ## 目录
 

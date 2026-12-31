@@ -1,0 +1,46 @@
+#!/bin/sh
+# 首次启动：清理 OpenClash 残留（已改用 homeproxy/sing-box）。
+#
+# 注意：/etc/config/ 与 /etc/openclash/ 在 sysupgrade 时会被保留，
+# 所以刷入不含 OpenClash 的固件后，这些残留仍然存在，必须主动删除。
+# 用户已明确表示不再使用 OpenClash，也不保留其配置。
+
+removed=0
+
+# 1) 防火墙 include（fw4 会尝试加载 /var/etc/openclash.include）
+if uci -q get firewall.openclash >/dev/null 2>&1; then
+	uci -q delete firewall.openclash
+	removed=1
+fi
+
+# 2) UCI 配置
+if [ -f /etc/config/openclash ]; then
+	rm -f /etc/config/openclash
+	removed=1
+fi
+
+# 3) 数据目录（含内核、规则、订阅）
+if [ -d /etc/openclash ]; then
+	rm -rf /etc/openclash
+	removed=1
+fi
+
+# 4) 启动脚本与 rpcd/menu 残留
+rm -f /etc/init.d/openclash /usr/libexec/rpcd/luci.openclash 2>/dev/null
+rm -f /etc/rc.d/S99openclash /etc/rc.d/K15openclash 2>/dev/null
+
+# 4b) sysupgrade 保留清单里的 openclash 条目（否则以后升级会继续保留 /etc/openclash）
+if [ -f /lib/upgrade/keep.d/luci-app-openclash ]; then
+	rm -f /lib/upgrade/keep.d/luci-app-openclash
+	removed=1
+fi
+
+# 5) 由 openclash 生成的 nft 片段
+rm -f /var/etc/openclash.include 2>/dev/null
+
+[ "$removed" = "1" ] && {
+	uci -q commit firewall
+	logger -t openclash-cleanup "OpenClash remnants removed after switching to homeproxy"
+}
+
+exit 0

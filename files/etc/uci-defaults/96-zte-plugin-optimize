@@ -1,0 +1,35 @@
+#!/bin/sh
+# 首次启动：插件与系统优化（配合 homeproxy 使用）
+#
+# 实机审计结论：
+#   - dnsmasq 上游已被 homeproxy 接管（127.0.0.1#5333，sing-box 内部 DNS）
+#   - https-dns-proxy 在 5053/5054 监听，但 dnsmasq 不指向它 → 空转；
+#     它还用 nftables 把 LAN 的 53 重定向到自己，与 homeproxy 的 DNS 劫持叠加
+#   - dnsmasq 默认 cachesize=0，每次都往上转发 → 设 1500 让它缓存
+#   - adblock-fast 默认关闭、所有 blocklist 也没勾选
+
+# 1) 关掉 https-dns-proxy（与 homeproxy DNS 重复，且实际未被使用）
+if [ -f /etc/config/https-dns-proxy ]; then
+	uci -q set https-dns-proxy.config.force_dns='0'
+	uci -q commit https-dns-proxy
+	/etc/init.d/https-dns-proxy stop 2>/dev/null || true
+	/etc/init.d/https-dns-proxy disable 2>/dev/null || true
+fi
+
+# 2) 打开 dnsmasq 缓存（默认 0 = 不缓存）
+if uci -q get dhcp.@dnsmasq[0].cachesize >/dev/null 2>&1; then
+	[ "$(uci -q get dhcp.@dnsmasq[0].cachesize)" = "0" ] && {
+		uci -q set dhcp.@dnsmasq[0].cachesize='1500'
+		uci -q commit dhcp
+	}
+fi
+
+# 3) 打开 adblock-fast：勾选 Hagezi Pro 与 OISD Big 两个规则源
+if [ -f /etc/config/adblock-fast ]; then
+	uci -q set adblock-fast.@file_url[0].enabled='1'   # Hagezi - Pro
+	uci -q set adblock-fast.@file_url[2].enabled='1'   # OISD - Big
+	uci -q set adblock-fast.config.enabled='1'
+	uci -q commit adblock-fast
+fi
+
+exit 0
